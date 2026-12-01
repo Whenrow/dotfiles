@@ -12,15 +12,6 @@ require'nvim-treesitter'.setup {
     auto_install = true,
     ignore_install = {},
 
-    refactor = {
-        smart_rename = {
-            enable = true,
-            -- Assign keymaps to false to disable them, e.g. `smart_rename = false`.
-            keymaps = {
-                smart_rename = "grp",
-            },
-        },
-    },
     highlight = {
         -- `false` will disable the whole extension
         enable = true,

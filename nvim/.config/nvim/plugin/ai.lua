@@ -1,8 +1,22 @@
-vim.keymap.set('i', '<C-y>', 'copilot#Accept("\\<CR>")', {
-  expr = true,
-  replace_keycodes = false
-})
 vim.g.copilot_no_tab_map = true
+
+require("sidekick").setup({})
+
+-- Sidekick NES first; otherwise fall back to the copilot.vim inline suggestion.
+vim.keymap.set({ "i", "n" }, "<C-y>", function()
+  if require("sidekick").nes_jump_or_apply() then
+    return
+  end
+  if vim.fn.mode() == "i" then
+    return vim.fn["copilot#Accept"]("\\<CR>")
+  end
+end,
+{
+    desc = "Sidekick NES / Copilot accept",
+    expr = true,
+    replace_keycodes = false,
+})
+
 -- require("copilot").setup({
     -- panel = {
     --     enabled = true,

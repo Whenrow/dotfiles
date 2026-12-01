@@ -58,6 +58,11 @@ vim.keymap.set("n", "grP", function()
     local new_name = vim.fn.input("New name: ", old_name)
     vim.cmd(":%s/" .. old_name .. "/".. new_name .. "/g")
 end)
+-- Treesitter-based rename of the symbol under the cursor in the current buffer
+-- (overrides the default `grn` -> vim.lsp.buf.rename() mapping)
+vim.keymap.set("n", "grn", function()
+    require("whenrow.ts_rename").rename()
+end, { desc = "Treesitter rename" })
 -- source current file
 vim.keymap.set("n", "<F5>", vim.cmd.source)
 vim.keymap.set("v", "J", ":m '>+1<cr>gv=gv")
@@ -65,3 +70,4 @@ vim.keymap.set("v", "K", ":m '<-2<cr>gv=gv")
 -- Actions to system clipboard
 vim.keymap.set({"n","v"}, "<leader>y", [["+y]])
 vim.keymap.set({"n","v"}, "<leader>d", [["+d]])
+vim.keymap.set("n", "K", vim.diagnostic.open_float)

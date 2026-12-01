@@ -21,6 +21,29 @@ dap.set_log_level('TRACE')
 -- Optional: Set a specific path for the log file
 -- By default, it's often in stdpath('cache')/dap.log
 if vim.g.odoo_env then
+    --- List all module names (directories) found in the `--addons-path` values
+    local function list_addons_modules(addons_path, cwd)
+        local value = addons_path:match('^%-%-addons%-path=(.+)$') or ''
+        local seen = {}
+        local modules = {}
+        for _, dir in ipairs(vim.split(value, ',', { plain = true })) do
+            dir = vim.trim(dir)
+            if dir ~= '' then
+                local abs = dir:sub(1, 1) == '/' and dir or (cwd .. '/' .. dir)
+                for _, entry in ipairs(vim.fn.glob(abs .. '/*', false, true)) do
+                    if vim.fn.isdirectory(entry) == 1 then
+                        local name = vim.fs.basename(entry)
+                        if not seen[name] then
+                            seen[name] = true
+                            table.insert(modules, name)
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(modules)
+        return modules
+    end
     dap.adapters.python = function(cb, config)
         local command = os.getenv('HOME') .. '/.pyenv/shims/python'
         local path = config.path or '--addons-path=addons,../enterprise'
@@ -59,16 +82,28 @@ if vim.g.odoo_env then
                     local final_config = vim.deepcopy(old_config)
                     local db = vim.b.gitsigns_head
                     local additional_args = {path, '--dev=xml', '-d', db}
-                    if vim.g.odoo_update then
-                        local module = ''
+                    local function current_module()
                         local file_path = vim.fn.expand('%:p')
                         if file_path:find('odoo/addons/') then
-                            module = vim.split(file_path, '/')[7]
-                        else
-                            module = vim.split(file_path, '/')[6]
+                            return vim.split(file_path, '/')[7]
                         end
+                        return vim.split(file_path, '/')[6]
+                    end
+                    if vim.g.odoo_update then
                         table.insert(additional_args, '-u')
-                        table.insert(additional_args, module)
+                        table.insert(additional_args, current_module())
+                    end
+                    if old_config.install then
+                        -- install = true -> module of the current file
+                        -- install = "module_name" -> explicit module
+                        local module = old_config.install
+                        if type(module) ~= 'string' then
+                            module = current_module()
+                        end
+                        if module and module ~= '' then
+                            table.insert(additional_args, '-i')
+                            table.insert(additional_args, module)
+                        end
                     end
                     if old_config.current_test then
                         test = wutils.get_current_parent_name("function_definition")
@@ -93,9 +128,39 @@ if vim.g.odoo_env then
                             table.insert(additional_args, args)
                         end
                     end
-                    final_config.args = additional_args
-                    on_config(final_config)
-                    vim.notify('args: ' .. vim.inspect(final_config.args))
+                    local function finalize()
+                        final_config.args = additional_args
+                        on_config(final_config)
+                        vim.notify('args: ' .. vim.inspect(final_config.args))
+                    end
+                    if old_config.install_picker then
+                        -- install_picker = true -> fzf-lua multi-select picker of modules to
+                        -- install (`-i mod1,mod2 --stop-after-init`, server exits after init)
+                        local modules = list_addons_modules(path, cwd)
+                        if #modules == 0 then
+                            vim.notify('No modules found in ' .. path, vim.log.levels.WARN)
+                            finalize()
+                            return
+                        end
+                        require('fzf-lua').fzf_exec(modules, {
+                            prompt = 'Install modules > ',
+                            fzf_opts = { ['--multi'] = true },
+                            actions = {
+                                ['default'] = function(selected)
+                                    if selected and #selected > 0 then
+                                        table.insert(additional_args, '--stop-after-init')
+                                        table.insert(additional_args, '-i')
+                                        table.insert(additional_args, table.concat(selected, ','))
+                                    end
+                                    finalize()
+                                end,
+                                ['esc'] = function() finalize() end,
+                                ['ctrl-c'] = function() finalize() end,
+                            },
+                        })
+                        return
+                    end
+                    finalize()
                 end;
             })
         end
@@ -111,6 +176,22 @@ local odoo_config = {
         program = os.getenv('HOME') .. '/src/odoo/odoo-bin',
         args = {path, '-d', db},
         name = "Odoo server",
+        console = "integratedTerminal",
+    }, {
+        type = 'python',
+        request = 'launch',
+        program = os.getenv('HOME') .. '/src/odoo/odoo-bin',
+        args = {path, '-d', db},
+        install = true,
+        name = "Odoo server (install module)",
+        console = "integratedTerminal",
+    }, {
+        type = 'python',
+        request = 'launch',
+        program = os.getenv('HOME') .. '/src/odoo/odoo-bin',
+        args = {path, '-d', db},
+        install_picker = true,
+        name = "Odoo server (install modules)",
         console = "integratedTerminal",
     }, {
         type = 'python',

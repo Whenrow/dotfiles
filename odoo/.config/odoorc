@@ -50,10 +50,11 @@ smtp_user = False
 syslog = False
 test_enable = False
 test_file =
+with_test_data = True
 test_tags = None
 translate_modules = ['all']
 unaccent = False
-upgrade_path = $HOME/src/upgrade/migrations,$HOME/src/upgrade-util/src
-without_demo = False
+upgrade_path = $HOME/src/upgrade/migrations
+without_demo = all
 workers = 0
 

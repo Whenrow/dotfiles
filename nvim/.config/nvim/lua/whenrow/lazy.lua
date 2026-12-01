@@ -35,16 +35,14 @@ require("lazy").setup({
         },
     },
     {"github/copilot.vim"},
+    {"folke/sidekick.nvim"},
 
     -- Git
     'tpope/vim-fugitive',
     'tpope/vim-rhubarb',
     'lewis6991/gitsigns.nvim',
-    {'pwntester/octo.nvim', dependencies = {
-        'nvim-lua/plenary.nvim',
-    } },
     'AndrewRadev/linediff.vim',
-    'barrettruth/diffs.nvim',
+    'https://forge.barrettruth.com/barrettruth/diffs.nvim',
 
     -- Misc
     'tpope/vim-surround',

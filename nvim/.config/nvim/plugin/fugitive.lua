@@ -9,6 +9,18 @@ vim.keymap.set("n", "<leader>gl", function()
 end)
 vim.keymap.set("n", "<leader>b", function() vim.cmd.Git("blame") end)
 
+-- Shell grh/grb equivalents. Fugitive resolves the repo from the current
+-- buffer's path (not the cwd), so this targets the right repository even in
+-- odoo_env mode where ~/src contains several repos.
+vim.api.nvim_create_user_command("Grh", function()
+    vim.cmd.Git("reset HEAD^")
+end, { desc = "git reset HEAD^ (shell grh)" })
+
+vim.api.nvim_create_user_command("Grb", function(opts)
+    local args = vim.trim(opts.args)
+    vim.cmd.Git(args == "" and "rebase" or "rebase " .. args)
+end, { nargs = "*", desc = "git rebase [args] (shell grb)" })
+
 
 local whenrow_Fugitive = vim.api.nvim_create_augroup("whenrow_Fugitive", {})
 

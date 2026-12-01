@@ -45,3 +45,4 @@ vim.g.diffs = {
     fugitive = true,
   }
 }
+vim.cmd.filetype("on")

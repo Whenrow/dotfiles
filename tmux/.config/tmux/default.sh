@@ -18,13 +18,7 @@ else
     tmux new-window -t $session -n 'Upgrade'
     tmux send-keys 'cd src/upgrade' 'C-m'
 
-    tmux new-window -t $session -n 'Task'
-    tmux send-keys 'taskwarrior-tui' 'C-m'
-
-    tmux new-window -t $session -n 'Github'
-    tmux send-keys 'gh dash' 'C-m'
-
-    tmux new-window -t $session -n 'Copilot'
+    tmux new-window -t $session -n 'AI'
     tmux send-keys 'cd src/odoo' 'C-m'
 
     tmux select-window -t $session:2

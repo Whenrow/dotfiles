@@ -39,5 +39,5 @@ require('gitsigns').setup {
 }
 vim.keymap.set("n", "<leader>dd", function() vim.cmd.Gitsigns("preview_hunk") end)
 vim.keymap.set({"n", "v"}, "<leader>gu", function() vim.cmd.Gitsigns("reset_hunk") end)
-vim.keymap.set("n", "]h", function() vim.cmd.Gitsigns("next_hunk") end)
-vim.keymap.set("n", "[h", function() vim.cmd.Gitsigns("prev_hunk") end)
+vim.keymap.set("n", "]h", function() require("gitsigns").nav_hunk("next", { target = "all" }) end)
+vim.keymap.set("n", "[h", function() require("gitsigns").nav_hunk("prev", { target = "all" }) end)

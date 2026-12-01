@@ -1,0 +1,178 @@
+#!/bin/bash
+# hypr-reminder: lightweight desktop reminders for Hyprland + Noctalia shell
+# Usage:
+#   hypr-reminder                 # interactive: prompts for minutes then title via `noctalia dmenu`
+#   hypr-reminder <minutes> [title]
+#   hypr-reminder show [-j|--json]
+#   hypr-reminder clear
+
+set -euo pipefail
+
+REMINDER_DIR="${XDG_RUNTIME_DIR:-/tmp}/hypr-reminders"
+mkdir -p "$REMINDER_DIR"
+
+# --- notification helper -----------------------------------------------
+# Prefers Noctalia's native IPC (keeps reminders in its notification
+# history/UI); falls back to plain notify-send if noctalia isn't around.
+notify() {
+  local summary=$1 body=${2:-} urgency=${3:-normal}
+  if command -v noctalia >/dev/null 2>&1; then
+    local json
+    json=$(jq -cn --arg s "$summary" --arg b "$body" --arg u "$urgency" \
+      '{app_name:"Reminder", summary:$s, body:$b, urgency:$u, icon:"alarm", timeout_ms:2000}')
+    noctalia msg notification-show "$json" >/dev/null 2>&1 || true
+  else
+    notify-send -u "$urgency" "$summary" "$body" || true
+  fi
+}
+
+# --- input helper --------------------------------------------------------
+# Opens Noctalia's launcher in dmenu mode with no candidates, so pressing
+# Enter returns whatever free text was typed. Empty input / Escape -> exit 1.
+ask() {
+  local prompt=$1
+  printf '' | noctalia dmenu -p "$prompt"
+}
+
+prompt_for_reminder() {
+  local minutes title
+  minutes=$(ask "Remind me in (minutes):") || { echo "Cancelled" >&2; exit 1; }
+  if [[ ! $minutes =~ ^[0-9]+$ ]] || ((minutes == 0)); then
+    notify "Reminder" "Invalid number of minutes: '$minutes'" "critical"
+    exit 1
+  fi
+  title=$(ask "Reminder title (optional):") || title=""
+  schedule_reminder "$minutes" "$title"
+}
+
+schedule_reminder() {
+  local minutes=$1 title=${2:-}
+  local set_at unit remind_at message_file confirmation_title
+
+  set_at=$(date +%s)
+  unit="hypr-reminder-${minutes}m-${set_at}"
+  remind_at=$(date -d "+${minutes} minutes" +%-H:%M)
+  message_file="$REMINDER_DIR/${unit}.message"
+
+  if [[ -n $title ]]; then
+    printf "%s" "$title" >"$message_file"
+    confirmation_title="$title in ${minutes} min"
+  else
+    title="Your ${minutes} minute reminder is up"
+    confirmation_title="Reminder set for ${minutes} minutes"
+  fi
+
+  systemd-run --user --quiet --collect --on-active="${minutes}m" --unit="$unit" \
+    bash -c '
+      source "'"$0"'"
+      notify "Reminder" "$1"
+      rm -f "$2"
+    ' bash "$title" "$message_file"
+
+  notify "$confirmation_title" "You will be reminded at $remind_at"
+}
+
+active_timers() {
+  local now=${1:-$(date +%s)}
+  systemctl --user list-timers --all --output=json "hypr-reminder-*.timer" 2>/dev/null \
+    | jq -r --argjson now "$now" '.[] | select((.next / 1000000) > $now) | [.unit, (.next / 1000000 | floor)] | @tsv'
+}
+
+format_remaining() {
+  local seconds=$1 minutes=$((seconds / 60)) remainder=$((seconds % 60))
+  if ((minutes > 0 && remainder > 0)); then
+    echo "${minutes}m ${remainder}s"
+  elif ((minutes > 0)); then
+    echo "${minutes}m"
+  else
+    echo "${remainder}s"
+  fi
+}
+
+show_reminders() {
+  local now body="" timer next remaining message
+  now=$(date +%s)
+  while IFS=$'\t' read -r timer next; do
+    [[ -z $timer ]] && continue
+    remaining=$((next - now))
+    message=""
+    [[ -f "$REMINDER_DIR/${timer%.timer}.message" ]] && message=$(<"$REMINDER_DIR/${timer%.timer}.message")
+    [[ -z $message ]] && message="Reminder"
+    body+="$message at ($(date -d "@$next" +%-H:%M))"$'\n'
+  done < <(active_timers "$now")
+
+  if [[ -z $body ]]; then
+    notify "Upcoming reminders" "No outstanding reminders"
+  else
+    notify "Upcoming reminders" "${body%$'\n'}"
+  fi
+}
+
+show_json() {
+  local now count=0 timer next remaining message reminders_json="[]" item
+  now=$(date +%s)
+  while IFS=$'\t' read -r timer next; do
+    [[ -z $timer ]] && continue
+    count=$((count + 1))
+    remaining=$((next - now))
+    message=""
+    [[ -f "$REMINDER_DIR/${timer%.timer}.message" ]] && message=$(<"$REMINDER_DIR/${timer%.timer}.message")
+    item=$(jq -cn --arg unit "$timer" --arg message "$message" \
+      --arg remaining "$(format_remaining "$remaining")" --argjson at "$next" \
+      --arg atTime "$(date -d "@$next" +%-H:%M)" \
+      '{unit:$unit, message:$message, remaining:$remaining, at:$at, atTime:$atTime}')
+    reminders_json=$(jq -cn --argjson r "$reminders_json" --argjson i "$item" '$r + [$i]')
+  done < <(active_timers "$now")
+  jq -cn --argjson count "$count" --argjson reminders "$reminders_json" '{count:$count, reminders:$reminders}'
+}
+
+clear_reminders() {
+  local units
+  units=$(systemctl --user list-timers --all --no-legend --no-pager "hypr-reminder-*.timer" 2>/dev/null | awk '{print $(NF-1), $NF}')
+  [[ -n $units ]] && xargs -r systemctl --user stop <<<"$units" || true
+  rm -f "$REMINDER_DIR"/hypr-reminder-*.message 2>/dev/null || true
+  notify "Reminders" "All reminders have been cleared"
+}
+
+usage() {
+  cat <<EOF
+Usage: hypr-reminder                 interactive prompt (minutes + title)
+       hypr-reminder <minutes> [title]
+       hypr-reminder show [-j|--json]
+       hypr-reminder clear
+EOF
+}
+
+# The systemd-run payload `source`s this file just to reuse the notify()
+# function, without re-running the CLI dispatch below. Only dispatch when
+# this file is executed directly (not sourced) — standard bash idiom.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  case "${1:-}" in
+    "")
+      prompt_for_reminder
+      ;;
+    show | list)
+      case "${2:-}" in
+        -j | --json) show_json ;;
+        "") show_reminders ;;
+        *) usage; exit 1 ;;
+      esac
+      ;;
+    clear)
+      clear_reminders
+      ;;
+    -h | --help)
+      usage
+      ;;
+    *)
+      minutes=$1
+      shift || true
+      title="$*"
+      if [[ ! $minutes =~ ^[0-9]+$ ]] || ((minutes == 0)); then
+        usage
+        exit 1
+      fi
+      schedule_reminder "$minutes" "$title"
+      ;;
+  esac
+fi

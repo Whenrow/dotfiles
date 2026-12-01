@@ -1,0 +1,35 @@
+#!/bin/bash
+
+# Keep hyprpicker alive until after grim captures so the screenshot sees the
+# frozen overlay rather than live content shifting during teardown.
+notify() {
+  local summary=$1 body=${2:-} urgency=${3:-normal}
+  if command -v noctalia >/dev/null 2>&1; then
+    local json
+    json=$(jq -cn --arg s "$summary" --arg b "$body" --arg u "$urgency" \
+      '{app_name:"Reminder", summary:$s, body:$b, urgency:$u, icon:"alarm", timeout_ms:2000}')
+    noctalia msg notification-show "$json" >/dev/null 2>&1 || true
+  else
+    notify-send -u "$urgency" "$summary" "$body" || true
+  fi
+}
+
+cleanup_freeze() {
+  [[ -n $PID ]] && kill $PID 2>/dev/null
+}
+trap cleanup_freeze EXIT
+
+hyprpicker -r -z >/dev/null 2>&1 &
+PID=$!
+sleep .1
+SELECTION=$(slurp 2>/dev/null)
+
+[[ -z $SELECTION ]] && exit 0
+
+TEXT=$(grim -g "$SELECTION" - | tesseract stdin stdout --oem 1 --psm 6 -l eng --dpi 300 -c preserve_interword_spaces=1 2>/dev/null) || exit 1
+
+[[ -z $TEXT ]] && exit 1
+
+printf "%s" "$TEXT" | wl-copy
+echo "$TEXT"
+notify "ocr" "Copied text from selection to clipboard"
